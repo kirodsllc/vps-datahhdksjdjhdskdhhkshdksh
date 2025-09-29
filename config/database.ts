@@ -9,9 +9,9 @@ const config = {
   connection: {
     host: process.env.DB_HOST || 'localhost',
     port: parseInt(process.env.DB_PORT || '3306'),
-    user: process.env.DB_USER || (() => { throw new Error('DB_USER environment variable is required') })(),
-    password: process.env.DB_PASSWORD || (() => { throw new Error('DB_PASSWORD environment variable is required') })(),
-    database: process.env.DB_NAME || (() => { throw new Error('DB_NAME environment variable is required') })(),
+    user: process.env.DB_USER || 'root',
+    password: process.env.DB_PASSWORD || 'root',
+    database: process.env.DB_NAME || 'vps_management',
     charset: 'utf8mb4',
     ssl: false,
     acquireTimeout: 60000,

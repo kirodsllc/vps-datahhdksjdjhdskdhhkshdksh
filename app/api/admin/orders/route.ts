@@ -1,189 +1,158 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { checkAdminAuth, createAdminResponse, createAdminErrorResponse } from '@/lib/admin-auth'
-import { DataWagonService } from '@/lib/datawagon-admin-service'
+import { checkAdminAuth } from '@/lib/admin-auth'
 import db from '@/config/database'
 
-const dataWagonService = new DataWagonService()
-
+// GET - List all orders
 export async function GET(request: NextRequest) {
   try {
+    // Check admin authentication
     const authResult = await checkAdminAuth(request)
-    if (!authResult.success) {
-      return createAdminErrorResponse(authResult.error || 'Admin authentication required', authResult.status || 401)
+    if (!authResult.authorized) {
+      return NextResponse.json({
+        success: false,
+        error: authResult.error || 'Unauthorized'
+      }, { status: 401 })
     }
 
-    // Get all orders with user information
-    const orders = await db('orders')
-      .join('users', 'orders.user_id', 'users.id')
-      .select(
-        'orders.*',
-        'users.email',
-        'users.first_name',
-        'users.last_name',
-        'users.company',
-        'users.status as user_status'
-      )
-      .orderBy('orders.created_at', 'desc')
+    // Get query parameters for filtering
+    const { searchParams } = new URL(request.url)
+    const status = searchParams.get('status')
+    const paymentStatus = searchParams.get('paymentStatus')
+    const limit = parseInt(searchParams.get('limit') || '50')
+    const offset = parseInt(searchParams.get('offset') || '0')
 
-    return createAdminResponse({
-      orders,
-      total: orders.length,
-      pending: orders.filter(order => order.status === 'pending').length,
-      processing: orders.filter(order => order.status === 'processing').length,
-      completed: orders.filter(order => order.status === 'completed').length,
-      cancelled: orders.filter(order => order.status === 'cancelled').length
+    // Build query
+    let query = db('orders as o')
+      .leftJoin('users as u', 'o.user_id', 'u.id')
+      .select(
+        'o.*',
+        'u.email as user_email',
+        'u.first_name',
+        'u.last_name',
+        'u.phone'
+      )
+      .orderBy('o.created_at', 'desc')
+      .limit(limit)
+      .offset(offset)
+
+    // Apply filters
+    if (status) {
+      query = query.where('o.status', status)
+    }
+    if (paymentStatus) {
+      query = query.where('o.payment_status', paymentStatus)
+    }
+
+    const orders = await query
+
+    // Get total count
+    const totalQuery = db('orders')
+    if (status) totalQuery.where('status', status)
+    if (paymentStatus) totalQuery.where('payment_status', paymentStatus)
+    const [{ total }] = await totalQuery.count('* as total')
+
+    // Format orders
+    const formattedOrders = orders.map(order => ({
+      ...order,
+      order_items: JSON.parse(order.order_items || '[]'),
+      billing_address: JSON.parse(order.billing_address || '{}')
+    }))
+
+    return NextResponse.json({
+      success: true,
+      data: {
+        orders: formattedOrders,
+        total,
+        limit,
+        offset
+      }
     })
 
   } catch (error) {
     console.error('Admin Orders API Error:', error)
-    return createAdminErrorResponse('Failed to fetch orders')
+    return NextResponse.json({
+      success: false,
+      error: 'Failed to fetch orders'
+    }, { status: 500 })
   }
 }
 
+// POST - Create manual order (admin only)
 export async function POST(request: NextRequest) {
   try {
+    // Check admin authentication
     const authResult = await checkAdminAuth(request)
-    if (!authResult.success) {
-      return createAdminErrorResponse(authResult.error || 'Admin authentication required', authResult.status || 401)
+    if (!authResult.authorized) {
+      return NextResponse.json({
+        success: false,
+        error: authResult.error || 'Unauthorized'
+      }, { status: 401 })
     }
 
-    const { orderId, action, ...actionData } = await request.json()
+    const orderData = await request.json()
 
-    if (!orderId || !action) {
-      return createAdminErrorResponse('Order ID and action are required')
+    const {
+      userId,
+      orderItems,
+      subtotal,
+      taxAmount,
+      totalAmount,
+      paymentMethod,
+      notes
+    } = orderData
+
+    if (!userId || !orderItems || !totalAmount) {
+      return NextResponse.json({
+        success: false,
+        error: 'Missing required fields'
+      }, { status: 400 })
     }
 
-    // Get order details
-    const order = await db('orders')
-      .join('users', 'orders.user_id', 'users.id')
-      .select(
-        'orders.*',
-        'users.email',
-        'users.first_name',
-        'users.last_name'
-      )
-      .where('orders.id', orderId)
-      .first()
+    // Generate order number
+    const orderNumber = `ORD-${Date.now()}-${Math.random().toString(36).substr(2, 6).toUpperCase()}`
 
-    if (!order) {
-      return createAdminErrorResponse('Order not found')
-    }
+    // Create order
+    const [orderId] = await db('orders').insert({
+      user_id: userId,
+      order_number: orderNumber,
+      status: 'pending',
+      subtotal: subtotal || totalAmount,
+      tax_amount: taxAmount || 0,
+      total_amount: totalAmount,
+      currency: 'USD',
+      payment_status: 'pending',
+      payment_method: paymentMethod || 'manual',
+      order_items: JSON.stringify(orderItems),
+      notes,
+      created_at: new Date(),
+      updated_at: new Date()
+    })
 
-    let result
+    // Log admin action
+    await db('activity_logs').insert({
+      user_id: authResult.user?.id,
+      action: 'admin_order_created',
+      details: `Admin created order ${orderNumber} for user ${userId}`,
+      ip_address: request.headers.get('x-forwarded-for') || 'unknown',
+      user_agent: request.headers.get('user-agent') || 'unknown',
+      created_at: new Date()
+    }).catch(() => {})
 
-    switch (action) {
-      case 'approve':
-        // Update order status to approved
-        await db('orders')
-          .where('id', orderId)
-          .update({
-            status: 'approved',
-            approved_by: authResult.admin?.id || 1,
-            approved_at: new Date(),
-            approval_notes: actionData.notes || 'Order approved by admin'
-          })
-
-        // Create service record
-        const orderItems = JSON.parse(order.order_items || '[]')
-        const vpsItem = orderItems.find((item: any) => item.type === 'vps')
-        
-        if (vpsItem) {
-          await db('services').insert({
-            user_id: order.user_id,
-            name: `${order.first_name}'s VPS`,
-            type: 'vps',
-            status: 'pending',
-            plan: vpsItem.plan,
-            price: order.total_amount,
-            billing_cycle: vpsItem.billing_cycle,
-            next_due_date: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), // 30 days from now
-            configuration: JSON.stringify({
-              os: vpsItem.os,
-              datacenter: vpsItem.datacenter,
-              plan: vpsItem.plan
-            })
-          })
-        }
-
-        result = {
-          success: true,
-          message: 'Order approved successfully',
-          orderId,
-          action: 'approved'
-        }
-        break
-
-      case 'reject':
-        await db('orders')
-          .where('id', orderId)
-          .update({
-            status: 'cancelled',
-            cancelled_at: new Date(),
-            cancellation_reason: actionData.reason || 'Order rejected by admin'
-          })
-
-        result = {
-          success: true,
-          message: 'Order rejected successfully',
-          orderId,
-          action: 'rejected'
-        }
-        break
-
-      case 'activate':
-        // This would trigger VPS provisioning via DataWagon API
-        const serviceResponse = await dataWagonService.createVPS({
-          userId: order.user_id,
-          plan: vpsItem?.plan || 'basic',
-          os: vpsItem?.os || 'ubuntu-22.04',
-          datacenter: vpsItem?.datacenter || 'us-east-1'
-        })
-
-        if (serviceResponse.success) {
-          // Update order and service status
-          await db('orders')
-            .where('id', orderId)
-            .update({
-              status: 'completed',
-              completed_at: new Date()
-            })
-
-          await db('services')
-            .where('user_id', order.user_id)
-            .where('type', 'vps')
-            .update({
-              status: 'active',
-              activated_at: new Date(),
-              external_id: serviceResponse.data?.vpsId || 'DW-VPS-' + orderId
-            })
-
-          result = {
-            success: true,
-            message: 'VPS activated successfully',
-            orderId,
-            action: 'activated',
-            vpsId: serviceResponse.data?.vpsId
-          }
-        } else {
-          result = {
-            success: false,
-            error: serviceResponse.error || 'Failed to activate VPS'
-          }
-        }
-        break
-
-      default:
-        return createAdminErrorResponse('Invalid action')
-    }
-
-    if (result.success) {
-      return createAdminResponse(result)
-    } else {
-      return createAdminErrorResponse(result.error || 'Action failed')
-    }
+    return NextResponse.json({
+      success: true,
+      message: 'Order created successfully',
+      data: {
+        orderId,
+        orderNumber,
+        status: 'pending'
+      }
+    })
 
   } catch (error) {
-    console.error('Admin Order Action API Error:', error)
-    return createAdminErrorResponse('Failed to process order action')
+    console.error('Admin Create Order Error:', error)
+    return NextResponse.json({
+      success: false,
+      error: 'Failed to create order'
+    }, { status: 500 })
   }
 }

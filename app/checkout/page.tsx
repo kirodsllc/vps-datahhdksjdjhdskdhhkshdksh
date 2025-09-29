@@ -285,11 +285,59 @@ export default function CheckoutPage() {
     
     setIsProcessing(true)
     
-    // Simulate payment processing
-    await new Promise(resolve => setTimeout(resolve, 3000))
-    
-    setOrderComplete(true)
-    setIsProcessing(false)
+    try {
+      // Prepare order data
+      const finalTotal = appliedCoupon 
+        ? orderData.total - appliedCoupon.discount 
+        : orderData.total
+
+      const response = await fetch('/api/orders/create', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          firstName: billingInfo.firstName,
+          lastName: billingInfo.lastName,
+          email: billingInfo.email,
+          phone: billingInfo.phone,
+          password: billingInfo.password,
+          transactionId: cardInfo.transactionId,
+          receipt: uploadedReceipt ? {
+            name: uploadedReceipt.name,
+            data: null // In production, upload file to storage first
+          } : null,
+          plan: config.plan,
+          hostname: orderData.hostname,
+          location: config.location,
+          os: config.os,
+          billingCycle: orderData.billing,
+          quantity: orderData.quantity,
+          additionalIPv4: orderData.additionalIPv4,
+          dedicatedCPU: orderData.dedicatedCPU,
+          ipv6Subnet: orderData.ipv6Subnet,
+          sshKeys: orderData.sshKeys,
+          basePrice: orderData.price,
+          totalPrice: orderData.total,
+          couponCode: appliedCoupon?.code || null
+        })
+      })
+
+      const result = await response.json()
+
+      if (result.success) {
+        // Store user credentials for auto-login
+        localStorage.setItem('user_email', billingInfo.email)
+        setOrderComplete(true)
+      } else {
+        alert(result.error || 'Failed to create order. Please try again.')
+      }
+    } catch (error) {
+      console.error('Order submission error:', error)
+      alert('An error occurred while processing your order. Please try again.')
+    } finally {
+      setIsProcessing(false)
+    }
   }
 
   if (orderComplete) {

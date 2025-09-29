@@ -92,7 +92,7 @@ export async function POST(request: NextRequest) {
           message: restoreResult 
             ? `VPS ${data.vpsId} restored from snapshot`
             : `Failed to restore VPS ${data.vpsId}`,
-          data: { snapshotId:<｜tool▁sep｜>snapshotId, success: restoreResult }
+          data: { snapshotId: snapshotId, success: restoreResult }
         })
 
       case 'configure_network':
