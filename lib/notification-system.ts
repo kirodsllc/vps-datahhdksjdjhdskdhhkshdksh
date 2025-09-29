@@ -34,12 +34,18 @@ export class NotificationSystem extends EventEmitter {
   private channels: Map<string, NotificationChannel> = new Map()
   private templates: Map<string, NotificationTemplate> = new Map()
   private notificationQueue: Notification[] = []
+  private initialized: boolean = false
 
   constructor() {
     super()
+  }
+
+  private ensureInitialized(): void {
+    if (this.initialized) return
     this.initializeDefaultChannels()
     this.initializeTemplates()
     this.startQueueProcessor()
+    this.initialized = true
   }
 
   /**
@@ -346,6 +352,7 @@ Please verify this activity or take appropriate security measures.
    * Configure notification channel
    */
   configureChannel(channelType: string, config: Partial<NotificationChannel>): void {
+    this.ensureInitialized()
     const channel = this.channels.get(channelType)
     if (channel) {
       this.channels.set(channelType, { ...channel, ...config })
