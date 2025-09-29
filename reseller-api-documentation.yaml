@@ -1,0 +1,2027 @@
+openapi: 3.1.1
+info:
+  title: Reseller API Documentation
+  description: |
+    This specification describes the available endpoints in the Reseller API.
+
+  version: 1.0.0
+  contact:
+    name: Datawagon Support
+    email: support@datawagon.com
+
+servers:
+  - url: https://beta.api.datawagon.com/api
+    description: Production API
+
+tags:
+  - name: User
+    description: User account and profile details
+  - name: Billing
+    description: Invoices, payment methods, promotions, and orders
+  - name: Support
+    description: Support tickets, replies, and guest tickets
+  - name: Services
+    description: High-level services listing (shared, VPS, dedicated)
+  - name: Dedicated
+    description: Routes specifically for managing dedicated servers
+  - name: VPS
+    description: Routes specifically for managing VPS servers
+  - name: ISO
+    description: Managing custom ISO images
+  - name: Network
+    description: RDNS and IP settings
+  - name: Storage
+    description: Managing block storage volumes
+
+# ---------------
+# Paths
+# ---------------
+paths:
+  ################################################
+  # User
+  ################################################
+  /user:
+    get:
+      tags:
+        - User
+      summary: Get user info
+      description: Gets details for the authenticated user.
+      responses:
+        '200':
+          description: User details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  ################################################
+  # Billing
+  ################################################
+  /billing/product/{pid}:
+    get:
+      tags:
+        - Billing
+      summary: Get product details
+      parameters:
+        - name: pid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Product info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductResponse'
+        '404':
+          description: Error
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: Product not found
+
+  /billing/products/{gid}:
+    get:
+      tags:
+        - Billing
+      summary: Get products by group
+      parameters:
+        - name: gid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of products
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductsGroupResponse'
+        '404':
+          description: Error
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: Product group not found
+
+  /billing/order:
+    post:
+      tags:
+        - Billing
+      summary: Add an order
+      description: Create an order for one or more products with their configurations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - paymentmethod
+                - pid
+                - billingcycle
+                - configoptions
+                - customfields
+                - domain
+                - rootpw
+              properties:
+                paymentmethod:
+                  type: string
+                  description: Payment gateway to use
+                  example: "stripe"
+                pid:
+                  type: array
+                  description: Array of product IDs to order
+                  items:
+                    type: integer
+                  example: [262]
+                billingcycle:
+                  type: array
+                  description: Billing cycle for each product (matches pid array length)
+                  items:
+                    type: string
+                    enum: [monthly, quarterly, semiannually, annually, biennially, triennially]
+                  example: ["monthly"]
+                configoptions:
+                  type: array
+                  description: Configuration options for each product
+                  items:
+                    type: array
+                    description: Array of config options for a single product
+                    items:
+                      type: object
+                      required:
+                        - id
+                        - optionid
+                      properties:
+                        id:
+                          type: integer
+                          description: Config option ID
+                          example: 280
+                        optionid:
+                          type: integer
+                          description: Selected option ID for this config
+                          example: 854
+                  example: [
+                    [
+                      {"id": 280, "optionid": 854},
+                      {"id": 281, "optionid": 863},
+                      {"id": 284, "optionid": 869},
+                      {"id": 283, "optionid": 1}
+                    ]
+                  ]
+                customfields:
+                  type: array
+                  description: Custom fields for each product
+                  items:
+                    type: array
+                    description: Array of custom fields for a single product
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                          description: Custom field ID
+                        customfield:
+                          type: string
+                          description: Value for the custom field
+                  example: [[]]
+                domain:
+                  type: string
+                  description: Domain name for the service
+                  example: "example.com"
+                rootpw:
+                  type: string
+                  description: Root password for server/service
+                  example: "mysupersecretpassword"
+      responses:
+        '200':
+          description: Order created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  orderid:
+                    type: integer
+                    description: ID of the created order
+                    example: 13625
+                  productids:
+                    type: string
+                    description: Comma-separated list of product IDs in the order
+                    example: "14850"
+                  serviceids:
+                    type: string
+                    description: Comma-separated list of service IDs created
+                    example: "14850"
+                  addonids:
+                    type: string
+                    description: Comma-separated list of addon IDs (if any)
+                    example: ""
+                  domainids:
+                    type: string
+                    description: Comma-separated list of domain IDs (if any)
+                    example: ""
+                  invoiceid:
+                    type: integer
+                    description: ID of the generated invoice
+                    example: 40440
+        '400':
+          description: Invalid order data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: "Validation error message"
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  ################################################
+  # Services
+  ################################################
+  /services:
+    get:
+      tags:
+        - Services
+      summary: Get all services
+      description: Lists user's services (dedicated, VPS, etc).
+      responses:
+        '200':
+          description: Services list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServicesListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  /services/{id}:
+    get:
+      tags:
+        - Services
+      summary: Get single service
+      description: Retrieve a particular service by ID.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Service details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SingleServiceResponse'
+        '404':
+          description: Service not found
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  /services/{id}/cancel:
+    post:
+      tags:
+        - Services
+      summary: Request cancellation
+      description: Submits a cancellation request for service
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - type
+                - reason
+              properties:
+                type:
+                  type: string
+                  description: Type of cancellation
+                  enum: [Immediate, End of Billing Period]
+                  example: "Immediate"
+                reason:
+                  type: string
+                  description: Reason for cancellation
+                  example: "i wanna cancel lul"
+      responses:
+        '200':
+          description: Cancellation request created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                    description: API response status
+                    example: "success"
+                  serviceid:
+                    type: integer
+                    description: ID of the cancelled service
+                    example: 14850
+                  userid:
+                    type: integer
+                    description: ID of the user who requested cancellation
+                    example: 2895
+        '404':
+          description: Service not found
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+    delete:
+      tags:
+        - Services
+      summary: Void cancellation
+      description: Cancels or voids a previously requested cancellation.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Cancellation removed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  result:
+                    type: string
+                    description: API response status
+                    example: "success"
+                  message:
+                    type: string
+                    description: API response message
+                    example: "Cancellation request voided successfully"
+        '404':
+          description: Service not found
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  ################################################
+  # Dedicated
+  ################################################
+  # /services/dedicated/{id}:
+  #   get:
+  #     tags:
+  #       - Dedicated
+  #     summary: Get dedicated server details
+  #     parameters:
+  #       - name: id
+  #         in: path
+  #         required: true
+  #         schema:
+  #           type: integer
+  #     responses:
+  #       '200':
+  #         description: Dedicated server details
+  #       '404':
+  #         description: Not found
+
+  # /services/dedicated/{id}/disks:
+  #   get:
+  #     tags:
+  #       - Dedicated
+  #     summary: Get dedicated server disks
+  #     parameters:
+  #       - name: id
+  #         in: path
+  #         required: true
+  #         schema:
+  #           type: integer
+  #     responses:
+  #       '200':
+  #         description: Disk info
+  #       '404':
+  #         description: Not found
+
+  # /services/dedicated/{id}/acl:
+  #   get:
+  #     tags:
+  #       - Dedicated
+  #     summary: Get ACL info
+  #     parameters:
+  #       - name: id
+  #         in: path
+  #         required: true
+  #         schema:
+  #           type: integer
+  #     responses:
+  #       '200':
+  #         description: ACL info
+  #       '404':
+  #         description: Not found
+
+  # /services/dedicated/{id}/acl/add:
+  #   post:
+  #     tags:
+  #       - Dedicated
+  #     summary: Add ACL
+  #     parameters:
+  #       - name: id
+  #         in: path
+  #         required: true
+  #         schema:
+  #           type: integer
+  #     requestBody:
+  #       required: true
+  #       content:
+  #         application/json:
+  #           schema:
+  #             type: object
+  #             properties:
+  #               src_ip:
+  #                 type: string
+  #     responses:
+  #       '200':
+  #         description: ACL added
+  #       '404':
+  #         description: Not found
+
+  # /services/dedicated/{id}/acl/delete:
+  #   post:
+  #     tags:
+  #       - Dedicated
+  #     summary: Delete ACL
+  #     parameters:
+  #       - name: id
+  #         in: path
+  #         required: true
+  #         schema:
+  #           type: integer
+  #     requestBody:
+  #       required: true
+  #       content:
+  #         application/json:
+  #           schema:
+  #             type: object
+  #             properties:
+  #               src_ip:
+  #                 type: string
+  #     responses:
+  #       '200':
+  #         description: ACL removed
+  #       '404':
+  #         description: Not found
+
+  # /services/dedicated/{id}/power:
+  #   get:
+  #     tags:
+  #       - Dedicated
+  #     summary: Get power status
+  #     parameters:
+  #       - name: id
+  #         in: path
+  #         required: true
+  #         schema:
+  #           type: integer
+  #     responses:
+  #       '200':
+  #         description: Power status
+  #       '404':
+  #         description: Not found
+
+  # /services/dedicated/{id}/power/{command}:
+  #   post:
+  #     tags:
+  #       - Dedicated
+  #     summary: Execute power command
+  #     description: Possible commands could be "reboot", "shutdown", "poweron", "poweroff"
+  #     parameters:
+  #       - name: id
+  #         in: path
+  #         required: true
+  #         schema:
+  #           type: integer
+  #       - name: command
+  #         in: path
+  #         required: true
+  #         schema:
+  #           type: string
+  #     responses:
+  #       '200':
+  #         description: Command success
+  #       '404':
+  #         description: Not found
+
+  # /services/dedicated/{id}/rebuild:
+  #   post:
+  #     tags:
+  #       - Dedicated
+  #     summary: Rebuild dedicated server
+  #     description: Install an OS or template
+  #     parameters:
+  #       - name: id
+  #         in: path
+  #         required: true
+  #         schema:
+  #           type: integer
+  #     requestBody:
+  #       required: true
+  #       content:
+  #         application/json:
+  #           schema:
+  #             type: object
+  #             properties:
+  #               template:
+  #                 type: string
+  #               password:
+  #                 type: string
+  #               edition:
+  #                 type: string
+  #               license_key:
+  #                 type: string
+  #               target_disk:
+  #                 type: integer
+  #               raid:
+  #                 type: boolean
+  #     responses:
+  #       '200':
+  #         description: Rebuild attempt started
+  #       '404':
+  #         description: Not found
+
+  ################################################
+  # VPS
+  ################################################
+  /services/vps/v2/iso:
+    get:
+      tags:
+        - ISO
+      summary: Get user-uploaded ISOs
+      description: Returns a list of custom ISO images for the authenticated user.
+      responses:
+        '200':
+          description: ISO list
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: integer
+                      description: ISO ID
+                      example: 1
+                    user_id:
+                      type: integer
+                      description: Internal user ID
+                      example: 1
+                    name:
+                      type: string
+                      description: ISO name
+                      example: "Debian 12.9.0"
+                    uuid:
+                      type: string
+                      description: ISO UUID
+                      example: "123e4567-e89b-12d3-a456-426614174000"
+                    upload_status:
+                      type: string
+                      description: ISO upload status
+                      enum: [queued, complete]
+                      example: "complete"
+                    created_at:
+                      type: string
+                      description: ISO creation date
+                      example: "2025-01-01 00:00:00"
+                    updated_at:
+                      type: string
+                      description: ISO last updated date
+                      example: "2025-01-01 00:00:00"
+        '400':
+          description: Bad Request
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  /services/vps/v2/iso/add:
+    post:
+      tags:
+        - ISO
+      summary: Upload or create an ISO
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                url:
+                  type: string
+                  required: true
+                  description: URL of the ISO image
+                  example: "https://cdimage.debian.org/debian-cd/current/amd64/iso-dvd/debian-12.9.0-amd64-DVD-1.iso"
+      responses:
+        '200':
+          description: ISO upload successful
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: "ISO upload successful"
+        '424':
+          description: Upload failed
+
+  /services/vps/v2/iso/{id}:
+    delete:
+      tags:
+        - ISO
+      summary: Delete an ISO
+      parameters:
+        - name: id
+          in: path
+          description: ISO ID
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Delete ISO Successful
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: "Delete ISO Successful"
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          description: Not found
+        '424':
+          description: Could not delete from Proxmox
+
+  /services/vps/v2/{id}:
+    get:
+      tags:
+        - VPS
+      summary: Get VPS details
+      description: Get details for a specific VPS
+      parameters:
+        - name: id
+          in: path
+          description: VPS ID
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: VPS info
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VPS'
+        '404':
+          description: Not found
+
+  /services/vps/v2/{id}/vnc:
+    get:
+      tags:
+        - VPS
+      summary: Get VNC connection details
+      description: |
+        Returns VNC connection details for the service. The response can be used to construct a VNC URL in the following format:
+
+        `https://vnc.datawagon.com/viewer.html?host=vnc.datawagon.com&port=8445&autoconnect=true&path=websockify%3Ftoken%3D{token}&password={pass}&resize=scale`
+
+        > **Important:** The VNC connection details are only valid for approximately 5 seconds. If you do not connect within this timeframe, you will need to request new connection details.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: VPS ID
+      responses:
+        '200':
+          description: VNC connection details
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ip:
+                    type: string
+                    description: VNC host address
+                    example: "ny2.proxmox.datawagon.com"
+                  port:
+                    type: string
+                    description: VNC port number
+                    example: "5900"
+                  pass:
+                    type: string
+                    description: VNC password
+                    example: "4CX(>]#<"
+                  token:
+                    type: string
+                    description: Authentication token for websocket connection
+                    example: "91985cbc22530ee8768aa202a04928b9_6e79322e70726f786d6f782e646174617761676f6e2e636f6d3a35393030"
+        '404':
+          description: Service not found
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  /services/vps/v2/{id}/stats/{timeframe}:
+    get:
+      tags:
+        - VPS
+      summary: Get VPS resource usage statistics
+      description: |
+        Returns historical resource usage data for the VPS. The timeframe parameter accepts the following values:
+        - `hour` - Last hour statistics
+        - `day` - Last 24 hours statistics
+        - `week` - Last 7 days statistics
+        - `month` - Last 30 days statistics
+        - `year` - Last 365 days statistics
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: VPS ID
+        - name: timeframe
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [hour, day, week, month, year]
+          description: Timeframe for statistics
+      responses:
+        '200':
+          description: Resource usage statistics
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    time:
+                      type: integer
+                      description: Unix timestamp for the data point
+                      example: 1736734620
+                    cpu:
+                      type: number
+                      description: CPU usage (0-1 scale)
+                      example: 0.0742827408371929
+                    mem:
+                      type: number
+                      description: Memory usage in bytes
+                      example: 186943555.741935
+                    maxmem:
+                      type: integer
+                      description: Maximum available memory in bytes
+                      example: 8589934592
+                    disk:
+                      type: integer
+                      description: Disk usage
+                      example: 0
+                    maxdisk:
+                      type: integer
+                      description: Maximum available disk space in bytes
+                      example: 85899345920
+                    maxcpu:
+                      type: integer
+                      description: Number of CPU cores
+                      example: 4
+                    diskread:
+                      type: number
+                      description: Disk read speed in bytes/s
+                      example: 12963.84
+                    diskwrite:
+                      type: number
+                      description: Disk write speed in bytes/s
+                      example: 2152686.93333333
+                    netin:
+                      type: number
+                      description: Network input in bytes/s
+                      example: 16029.9333333333
+                    netout:
+                      type: number
+                      description: Network output in bytes/s
+                      example: 95.0266666666667
+        '400':
+          description: Invalid timeframe parameter
+        '404':
+          description: VPS not found
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  /services/vps/v2/{id}/rebuild:
+    post:
+      tags:
+        - VPS
+      summary: Rebuild the VPS
+      description: Reinstall the OS from a template
+      parameters:
+        - name: id
+          in: path
+          description: VPS ID
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                osid:
+                  type: integer
+                  required: true
+                  description: OS ID
+                  example: 1083
+                password:
+                  type: string
+                  required: true
+                  description: New password for the VPS
+                  example: "4CX(>]#<"
+                password_confirm:
+                  type: string
+                  required: true
+                  description: Confirm new password
+                  example: "4CX(>]#<"
+                custom:
+                  type: boolean
+                  required: true
+                  description: Whether to use a custom template
+                  example: false
+      responses:
+        '200':
+          description: Rebuild success
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: "Rebuild success"
+        '424':
+          description: Rebuild failed
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: "Rebuild failed"
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  /services/vps/v2/{id}/hostname:
+    patch:
+      tags:
+        - VPS
+      summary: Change VPS hostname
+      description: Change the hostname for a VPS
+      parameters:
+        - name: id
+          in: path
+          description: VPS ID
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                hostname:
+                  type: string
+                  required: true
+                  description: New hostname
+                  example: "my-new-hostname.com"
+      responses:
+        '200':
+          description: Changed hostname
+        '400':
+          description: Invalid input
+        '404':
+          description: Not found
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  /services/vps/v2/{id}/start:
+    post:
+      tags:
+        - VPS
+      summary: Start the VPS
+      description: Start a previously stopped VPS
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: VPS ID
+      responses:
+        '200':
+          description: Power on success
+        '404':
+          description: Not found
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  /services/vps/v2/{id}/powerOff:
+    post:
+      tags:
+        - VPS
+      summary: Power off the VPS
+      description: Power off a running VPS
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: VPS ID
+      responses:
+        '200':
+          description: Power off success
+        '424':
+          description: Power off failed
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  /services/vps/v2/{id}/restart:
+    post:
+      tags:
+        - VPS
+      summary: Restart the VPS
+      description: Restart a running VPS
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: VPS ID
+      responses:
+        '200':
+          description: Restart success
+        '404':
+          description: VPS not found
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  /services/vps/v2/{id}/templates:
+    get:
+      tags:
+        - VPS
+      summary: Get available OS templates
+      description: Returns a list of available operating system templates and custom templates for the VPS
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: VPS ID
+      responses:
+        '200':
+          description: List of available templates
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    osid:
+                      type: string
+                      description: Template/OS identifier
+                      example: "1083"
+                    type:
+                      type: string
+                      description: Virtualization type
+                      example: "proxk"
+                    name:
+                      type: string
+                      description: Template name
+                      example: "almalinux-8.9-x86_64"
+                    filename:
+                      type: string
+                      description: Template image filename
+                      example: "almalinux-8.9-x86_64.img"
+                    size:
+                      type: string
+                      description: Template image size in bytes
+                      example: "4005560320"
+                    pygrub:
+                      type: string
+                      description: PyGrub flag
+                      example: "0"
+                    drive:
+                      type: string
+                      description: Drive configuration
+                      example: ""
+                    hvm:
+                      type: string
+                      description: HVM support flag
+                      example: "0"
+                    perf_ops:
+                      oneOf:
+                        - type: string
+                          example: "1"
+                        - type: boolean
+                          example: true
+                      description: Performance optimizations flag
+                    active:
+                      type: string
+                      description: Whether template is active
+                      example: "1"
+                    url:
+                      type: string
+                      description: Template download URL
+                      example: "http://files.virtualizor.com/ostemplates.php?osid=1083"
+                    distro:
+                      type: string
+                      description: Distribution name
+                      example: "almalinux"
+                    Nvirt:
+                      type: string
+                      description: Virtualization platform
+                      example: "proxk"
+                    fstype:
+                      type: string
+                      description: Filesystem type for custom templates
+                      example: "ext3"
+                    noresizefs:
+                      type: boolean
+                      description: Whether filesystem resizing is disabled
+                      example: true
+        '404':
+          description: VPS not found
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  ################################################
+  # Network
+  ################################################
+  /services/{id}/rdns:
+    get:
+      tags:
+        - Network
+      summary: Get rDNS records
+      description: Get rDNS records for a list of IP addresses
+      parameters:
+        - name: id
+          in: path
+          description: Service ID
+          required: true
+          schema:
+            type: integer
+        - name: ip_list[]
+          in: query
+          required: true
+          schema:
+            type: array
+            items:
+              type: string
+          description: List of IP addresses to get rDNS records for
+          example: ["172.81.132.219", "172.81.133.159"]
+        - name: type
+          in: query
+          required: true
+          schema:
+            type: string
+          description: Virtualization type
+          example: "proxmox"
+      responses:
+        '200':
+          description: rDNS data
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    ip:
+                      type: string
+                      description: IP address
+                      example: "192.168.1.1"
+                    host:
+                      type: string
+                      description: Hostname
+                      example: "my-hostname.com"
+                    ttl:
+                      type: integer
+                      description: Time to live (TTL) in seconds
+                      example: 300
+        '404':
+          description: Not found
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+    post:
+      tags:
+        - Network
+      summary: Set rDNS
+      description: Set rDNS records for a list of IP addresses
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                ip_list:
+                  type: array
+                  items:
+                    type: string
+                  description: List of IP addresses
+                  example: ["172.81.132.219", "172.81.133.159"]
+                hostname_list:
+                  type: array
+                  items:
+                    type: string
+                  description: List of hostnames
+                  example: ["ip-172-81-132-219.host.datawagon.net", "ip-172-81-133-159.host.datawagon.net"]
+                ttl_list:
+                  type: array
+                  items:
+                    type: integer
+                  description: List of TTL values in seconds
+                  example: [300, 300]
+              required:
+                - ip_list
+                - hostname_list
+                - ttl_list
+      parameters:
+        - name: id
+          in: path
+          description: Service ID
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Updated rDNS
+        '404':
+          description: Not found
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  ################################################
+  # Storage Block
+  ################################################
+  /services/vps/v2/blockStorage:
+    get:
+      tags:
+        - Storage
+      summary: Get user block storage disks
+      responses:
+        '200':
+          description: Storage disk details or array
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    id:
+                      type: integer
+                      description: Disk ID
+                      example: 1234
+                    clientid:
+                      type: integer
+                      description: Client ID
+                      example: 1234
+                    disk_name:
+                      type: string
+                      description: Disk name
+                      example: "disk-be018722f28cb40"
+                    size:
+                      type: string
+                      description: Disk size
+                      example: "250GB"
+                    vm_whmcs_id:
+                      type: string
+                      description: VM WHMCS ID
+                      example: "1234"
+
+  /services/vps/v2/{id}/blockStorage/detach:
+    post:
+      tags:
+        - Storage
+      summary: Detach block storage from a VPS
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: VPS ID
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                disk_name:
+                  type: string
+                  description: Disk name
+                  example: "disk-be018722f28cb40"
+      responses:
+        '200':
+          description: Disk Detach Success
+          content:
+            text/plain:
+              example: "Disk Detach Success"
+        '400':
+          description: Bad request
+        '424':
+          description: Failure
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+  /services/vps/v2/{id}/blockStorage/attach:
+    post:
+      tags:
+        - Storage
+      summary: Attach block storage to a VPS
+      parameters:
+        - name: id
+          in: path
+          description: VPS ID
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                disk_name:
+                  type: string
+                  description: Disk name
+                  example: "disk-be018722f28cb40"
+      responses:
+        '200':
+          description: Disk Attach Success
+          content:
+            text/plain:
+              example: "Disk Attach Success"
+        '424':
+          description: Failure
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
+# ---------------
+# Components
+# ---------------
+components:
+  schemas:
+    User:
+      type: object
+      description: Represents a user account with all associated details
+      properties:
+        result:
+          type: string
+          description: API response status indicator
+          example: "success"
+        userid:
+          type: integer
+          description: Unique identifier for the user
+          example: 1234
+        id:
+          type: integer
+          description: Alternative reference to userid
+          example: 1234
+        firstname:
+          type: string
+          description: User's first name
+          example: "John"
+        lastname:
+          type: string
+          description: User's last name
+          example: "Doe"
+        companyname:
+          type: string
+          description: Name of the user's company or organization
+          example: "Example Company"
+        email:
+          type: string
+          description: User's primary email address
+          example: "user@example.com"
+        address1:
+          type: string
+          description: Primary street address
+          example: "123 Example St"
+        address2:
+          type: string
+          description: Secondary address line (apartment, suite, etc.)
+          example: "Suite 100"
+        city:
+          type: string
+          description: City name
+          example: "Anytown"
+        fullstate:
+          type: string
+          description: Full name of state or province
+          example: "California"
+        state:
+          type: string
+          description: State or province name (may match fullstate)
+          example: "California"
+        postcode:
+          type: string
+          description: Postal or ZIP code
+          example: "12345"
+        countrycode:
+          type: string
+          description: Two-letter ISO country code
+          example: "US"
+        country:
+          type: string
+          description: Two-letter country code (matches countrycode)
+          example: "US"
+        phonenumber:
+          type: string
+          description: Primary contact phone number without formatting
+          example: "1234567890"
+        tax_id:
+          type: string
+          description: Tax identification number (if provided)
+          example: ""
+        fullname:
+          type: string
+          description: Combined first and last name
+          example: "John Doe"
+        statecode:
+          type: string
+          description: Two-letter state/province code
+          example: "CA"
+        countryname:
+          type: string
+          description: Full country name
+          example: "United States"
+        phonenumberformatted:
+          type: string
+          description: Formatted phone number with country code
+          example: "+1.1234567890"
+        telephoneNumber:
+          type: string
+          description: Alternative formatted phone number (matches phonenumberformatted)
+          example: "+1.1234567890"
+        twofaenabled:
+          type: boolean
+          description: Whether two-factor authentication is enabled
+          example: false
+        currency:
+          type: integer
+          description: Internal currency identifier
+          example: 1
+        defaultgateway:
+          type: string
+          description: User's preferred payment gateway
+          example: "stripe"
+        status:
+          type: string
+          description: Account status (Active, Suspended, etc.)
+          example: "Active"
+        credit:
+          type: string
+          description: Current account balance/credit
+          example: "100.00"
+        language:
+          type: string
+          description: User's preferred language code
+          example: ""
+        currency_code:
+          type: string
+          description: Three-letter ISO currency code
+          example: "USD"
+        user_details_ok:
+          type: boolean
+          description: Indicates if user details are complete and valid
+          example: true
+
+    ConfigOptionOption:
+      x-internal: true
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 854
+        name:
+          type: string
+          example: "debian-12-x86_64"
+        rawName:
+          type: string
+          example: "debian-12-x86_64"
+        recurring:
+          type: string
+          nullable: true
+        required:
+          type: string
+          example: "debian-12-x86_64"
+        pricing:
+          type: object
+          properties:
+            USD:
+              $ref: '#/components/schemas/PricingTiers'
+
+    ConfigOptionItem:
+      x-internal: true
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 280
+        name:
+          type: string
+          example: "Operating System"
+        type:
+          type: string
+          example: "1"
+        options:
+          type: object
+          properties:
+            option:
+              type: array
+              items:
+                $ref: '#/components/schemas/ConfigOptionOption'
+
+    Product:
+      type: object
+      description: Basic product information
+      properties:
+        pid:
+          type: integer
+          description: Product ID
+          example: 306
+        gid:
+          type: integer
+          description: Product group ID
+          example: 11
+        type:
+          type: string
+          description: Product type
+          example: "other"
+        name:
+          type: string
+          description: Product name
+          example: "AMD Ryzen 5900X | 128GB DDR4 | 4TB NVMe SSD + 1TB NVMe SSD"
+        description:
+          type: string
+          description: Product description with specifications
+          example: "• AMD Ryzen 5900X\r\n• 24 Logical Cores @ 4.5Ghz\n• 128GB DDR4\r\n• 4TB NVMe SSD + 1TB NVMe SSD\r\n• New York Data Center\r\n• CPU Mark: 39526\n<b>• 15 Minute Automatic Setup</b>\r\n"
+        paytype:
+          type: string
+          description: Payment type
+          example: "recurring"
+        stockcontrol:
+          type: string
+          description: Whether stock control is enabled
+          example: "true"
+        stocklevel:
+          type: integer
+          description: Current stock level
+          example: 0
+        pricing:
+          type: object
+          description: Pricing information for different currencies
+          properties:
+            USD:
+              $ref: '#/components/schemas/PricingTiers'
+        customfields:
+          type: object
+          properties:
+            customfield:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                    example: 175
+                  name:
+                    type: string
+                    example: "custom_os_id"
+                  description:
+                    type: string
+                    example: ""
+                  required:
+                    type: string
+                    example: ""
+        configoptions:
+          type: object
+          description: Product configuration options
+          properties:
+            configoption:
+              type: array
+              items:
+                $ref: '#/components/schemas/ConfigOptionItem'
+
+    ProductResponse:
+      type: object
+      x-internal: true
+      description: Response containing detailed product information
+      properties:
+        result:
+          type: string
+          description: API response status
+          example: "success"
+        totalresults:
+          type: integer
+          description: Number of products returned
+          example: 1
+        products:
+          type: object
+          properties:
+            product:
+              type: array
+              items:
+                $ref: '#/components/schemas/Product'
+
+    ProductsGroupResponse:
+      type: object
+      x-internal: true
+      description: Response containing list of active products in a group
+      properties:
+        result:
+          type: string
+          description: API response status
+          example: "success"
+        totalresults:
+          type: integer
+          description: Total number of products in group
+          example: 150
+        products:
+          type: array
+          description: List of active products
+          items:
+            $ref: '#/components/schemas/Product'
+
+    PricingTiers:
+      x-internal: true
+      type: object
+      properties:
+        msetupfee:
+          type: string
+          description: Monthly setup fee
+          example: "0.00"
+        qsetupfee:
+          type: string
+          description: Quarterly setup fee
+          example: "0.00"
+        ssetupfee:
+          type: string
+          description: Semi-annual setup fee
+          example: "0.00"
+        asetupfee:
+          type: string
+          description: Annual setup fee
+          example: "0.00"
+        bsetupfee:
+          type: string
+          description: Biennial setup fee
+          example: "0.00"
+        tsetupfee:
+          type: string
+          description: Triennial setup fee
+          example: "0.00"
+        monthly:
+          type: string
+          description: Monthly recurring price
+          example: "0.00"
+        quarterly:
+          type: string
+          description: Quarterly recurring price
+          example: "0.00"
+        semiannually:
+          type: string
+          description: Semi-annual recurring price
+          example: "0.00"
+        annually:
+          type: string
+          description: Annual recurring price
+          example: "0.00"
+        biennially:
+          type: string
+          description: Biennial recurring price
+          example: "0.00"
+        triennially:
+          type: string
+          description: Triennial recurring price
+          example: "0.00"
+
+    UnauthenticatedError:
+        type: object
+        properties:
+          message:
+            type: string
+            example: "Unauthenticated"
+
+    Service:
+      type: object
+      description: Service details including billing and configuration
+      properties:
+        id:
+          type: integer
+          description: Service ID
+          example: 5678
+        clientid:
+          type: integer
+          description: Client ID
+          example: 2895
+        orderid:
+          type: integer
+          description: Order ID
+          example: 6231
+        pid:
+          type: integer
+          description: Product ID
+          example: 148
+        regdate:
+          type: string
+          format: date
+          description: Registration date
+          example: "2023-03-27"
+        name:
+          type: string
+          description: Service name
+          example: "AMD Ryzen 5800X | 64GB DDR4 | 1TB NVMe SSD + 2TB HDD"
+        translated_name:
+          type: string
+          description: Translated service name
+          example: "AMD Ryzen 5800X | 64GB DDR4 | 1TB NVMe SSD + 2TB HDD"
+        groupname:
+          type: string
+          description: Product group name
+          example: "Instant Setup Dedicated Servers - New York"
+        translated_groupname:
+          type: string
+          description: Translated product group name
+          example: "Instant Setup Dedicated Servers - New York"
+        domain:
+          type: string
+          description: Service domain name
+          example: ""
+        dedicatedip:
+          type: string
+          description: Dedicated IP address
+          example: ""
+        serverid:
+          type: integer
+          description: Server ID
+          example: 6
+        servername:
+          type: string
+          description: Server name
+          example: "DataWagon CP"
+        serverip:
+          type: string
+          description: Server IP address
+          example: "172.81.131.66"
+        serverhostname:
+          type: string
+          description: Server hostname
+          example: "172.81.131.66"
+        suspensionreason:
+          type: string
+          description: Reason for suspension if applicable
+          example: ""
+        firstpaymentamount:
+          type: string
+          description: Initial payment amount
+          example: "0.00"
+        recurringamount:
+          type: string
+          description: Recurring payment amount
+          example: "0.00"
+        paymentmethod:
+          type: string
+          description: Payment method identifier
+          example: "stripe"
+        paymentmethodname:
+          type: string
+          description: Payment method display name
+          example: "Credit Card"
+        billingcycle:
+          type: string
+          description: Billing cycle period
+          example: "Monthly"
+        nextduedate:
+          type: string
+          format: date
+          description: Next payment due date
+          example: "2023-12-27"
+        status:
+          type: string
+          description: Service status
+          example: "Terminated"
+        lastupdate:
+          type: string
+          description: Last update timestamp
+          example: "0000-00-00 00:00:00"
+        customfields:
+          type: object
+          properties:
+            customfield:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                    example: 130
+                  name:
+                    type: string
+                    example: "vpsid"
+                  translated_name:
+                    type: string
+                    example: "vpsid"
+                  value:
+                    type: string
+                    example: ""
+        configoptions:
+          type: object
+          properties:
+            configoption:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: integer
+                    example: 79
+                  option:
+                    type: string
+                    example: "Datacenter Location"
+                  type:
+                    type: string
+                    example: "dropdown"
+                  value:
+                    type: string
+                    example: "New York, USA"
+        cancellation:
+          type: object
+          nullable: true
+          example: null
+
+    ServicesListResponse:
+      type: object
+      x-internal: true
+      description: Response containing list of services
+      properties:
+        result:
+          type: string
+          description: API response status
+          example: "success"
+        clientid:
+          type: string
+          description: Client ID
+          example: "2895"
+        serviceid:
+          type: string
+          nullable: true
+          description: Service ID filter if applied
+          example: null
+        pid:
+          type: string
+          nullable: true
+          description: Product ID filter if applied
+          example: null
+        domain:
+          type: string
+          nullable: true
+          description: Domain filter if applied
+          example: null
+        totalresults:
+          type: integer
+          description: Total number of services
+          example: 166
+        startnumber:
+          type: integer
+          description: Starting index of results
+          example: 0
+        numreturned:
+          type: integer
+          description: Number of services returned
+          example: 166
+        products:
+          type: object
+          properties:
+            product:
+              type: array
+              items:
+                $ref: '#/components/schemas/Service'
+
+    SingleServiceResponse:
+      type: object
+      x-internal: true
+      description: Response containing single service details
+      properties:
+        billing:
+          $ref: '#/components/schemas/Service'
+
+    VPS:
+      type: object
+      description: VPS service details including virtualization and billing info
+      properties:
+        vps:
+          type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/VPSData'
+        billing:
+          $ref: '#/components/schemas/Service'
+
+    VPSData:
+      type: object
+      x-internal: true
+      description: Technical details of the VPS instance
+      properties:
+        cpu:
+          type: number
+          description: Current CPU usage
+          example: 0.0119924537566814
+        name:
+          type: string
+          description: VPS name
+          example: "test"
+        status:
+          type: string
+          description: Current VPS status
+          example: "running"
+        maxmem:
+          type: integer
+          description: Maximum memory in bytes
+          example: 8589934592
+        freemem:
+          type: integer
+          description: Free memory in bytes
+          example: 8092868608
+        mem:
+          type: integer
+          description: Used memory in bytes
+          example: 233918464
+        uptime:
+          type: integer
+          description: Uptime in seconds
+          example: 1414
+        vmid:
+          type: integer
+          description: Virtual Machine ID
+          example: 6872
+        cpus:
+          type: integer
+          description: Number of CPUs
+          example: 4
+        hostname:
+          type: string
+          description: VPS hostname
+          example: "test"
+        locked:
+          oneOf:
+            - type: string
+              enum: [""]
+              description: VPS is not locked
+            - type: object
+              description: VPS is locked with details
+          description: Lock status and details of the VPS. Empty string when not locked.
+          example: ""
+        osid:
+          type: string
+          description: Operating system ID
+          example: "1057"
+        os_name:
+          type: string
+          description: Operating system name
+          example: "debian-12-x86_64"
+        ips:
+          type: object
+          properties:
+            ipv4:
+              type: array
+              description: IPv4 addresses assigned to VPS
+              items:
+                type: string
+              example: ["172.81.132.219", "172.81.133.159"]
+            ipv6:
+              type: array
+              description: IPv6 addresses assigned to VPS
+              items:
+                type: string
+              example: ["2605:aa80:0003:1e55:0000:0000:0000:0001/64"]
+        config:
+          type: object
+          description: VPS configuration settings
+          properties:
+            memory:
+              type: string
+              description: Allocated memory in MB
+              example: "8192"
+            cores:
+              type: string
+              description: Number of CPU cores
+              example: "4"
+            onboot:
+              type: integer
+              description: Start on boot flag
+              example: 1
+            name:
+              type: string
+              description: VPS name
+              example: "test"
+            bootdisk:
+              type: string
+              description: Boot disk device
+              example: "virtio0"
+        virtualizor_stats:
+          type: object
+          description: Resource usage statistics from Virtualizor
+          properties:
+            status:
+              type: integer
+              description: VPS status code
+              example: 1
+            used_cpu:
+              type: string
+              description: CPU usage percentage
+              example: "0.03"
+            used_ram:
+              type: string
+              description: Used RAM in MB
+              example: "176"
+            used_disk:
+              type: number
+              description: Used disk space in GB
+              example: 1.27734375
+            net_in:
+              type: string
+              description: Network input in KB
+              example: "24417"
+            net_out:
+              type: string
+              description: Network output in KB
+              example: "162"
+            ram:
+              type: string
+              description: Total RAM in MB
+              example: "8192"
+            disk:
+              type: string
+              description: Total disk space in GB
+              example: "80"
+            used_bandwidth:
+              type: string
+              description: Used bandwidth in GB
+              example: "0.02"
+            bandwidth:
+              type: string
+              description: Total bandwidth allocation in GB
+              example: "5000"
+            virt:
+              type: string
+              description: Virtualization type
+              example: "proxk"
+            lock_status:
+              type: boolean
+              description: Whether VPS is locked
+              example: false
+            network_status:
+              type: boolean
+              description: Network status flag
+              example: false
+
+  responses:
+    Unauthenticated:
+      description: Unauthenticated - No valid API key provided
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/UnauthenticatedError'
+
+  securitySchemes:
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: API key authentication using X-API-Key header
+
+security:
+  - apiKeyAuth: [] 
